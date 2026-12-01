@@ -26,6 +26,7 @@ type Person = {
   firstName: string;
   lastName: string;
   classroom?: { name: string } | null;
+  role?: string;
 };
 type Department = { id: string; name: string; active: boolean };
 type Equipment = Department & { quantity: number };
@@ -50,6 +51,7 @@ type Booking = {
   requester: Person;
   department: Department;
   reviewer: Person | null;
+  supervisor?: Person | null;
   reviewNote: string | null;
   createdAt: string;
   slots: { startsAt: string; endsAt: string }[];
@@ -126,6 +128,11 @@ export default function PhotographyPage() {
   const [selected, setSelected] = useState<Booking | null>(null);
   const [available, setAvailable] = useState<Roster[]>([]);
   const [selection, setSelection] = useState<string[]>([]);
+  const [supervisor, setSupervisor] = useState<Person | null>(null);
+  const [supervisorQuery, setSupervisorQuery] = useState("");
+  const [supervisorResults, setSupervisorResults] = useState<Person[]>([]);
+  const [supervisorSearched, setSupervisorSearched] = useState(false);
+  const needsSupervisor = available.some(r => selection.includes(r.userId) && r.user.role === "STUDENT");
   const [note, setNote] = useState("");
   const [reviewReady, setReviewReady] = useState(false);
   const detailVersion = useRef(0);
@@ -134,6 +141,11 @@ export default function PhotographyPage() {
   const [managers, setManagers] = useState<{ userId: string; user: Person }[]>(
     [],
   );
+  const [searchRole, setSearchRole] = useState<"STUDENT" | "TEACHER">("STUDENT");
+  const [reportPeriod, setReportPeriod] = useState("month");
+  const [reportDate, setReportDate] = useState(() => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10));
+  const [report, setReport] = useState<{ start: string; end: string; groups: { status: string; kind: string; count: number }[] } | null>(null);
+  const [reportError, setReportError] = useState("");
   const [search, setSearch] = useState("");
   const [results, setResults] = useState<Person[]>([]);
   const [searched, setSearched] = useState(false);
@@ -197,6 +209,10 @@ export default function PhotographyPage() {
           if (version !== detailVersion.current) return;
           setReviewReady(false);
           setSelection([]);
+          setSupervisor(null);
+          setSupervisorQuery("");
+          setSupervisorResults([]);
+          setSupervisorSearched(false);
           setAvailable([]);
           setNote("");
           setSelected(response.data);
@@ -256,7 +272,7 @@ export default function PhotographyPage() {
     setBusy(true);
     try {
       const res = await api.get<Person[]>("/photography/directory", {
-        params: { role: tab === "managers" ? "TEACHER" : "STUDENT", q: search },
+        params: { role: tab === "managers" ? "TEACHER" : searchRole, q: search },
       });
       setResults(res.data);
       setSearched(true);
@@ -274,7 +290,7 @@ export default function PhotographyPage() {
     }
     const id = selected.id;
     const data =
-      action === "approve" ? { studentIds: selection, note } : { note };
+      action === "approve" ? { studentIds: selection, note, ...(needsSupervisor && supervisor ? { supervisorId: supervisor.id } : {}) } : { note };
     if (
       await perform(() =>
         api.post(`/photography/bookings/${id}/${action}`, data),
@@ -350,6 +366,7 @@ export default function PhotographyPage() {
               ...(meta.canManage
                 ? [
                     ["team", "ทีมช่างภาพ"],
+                    ["report", "สถิติการใช้บริการ"],
                     ["resources", "อุปกรณ์ / กลุ่มงาน"],
                   ]
                 : []),
@@ -366,6 +383,17 @@ export default function PhotographyPage() {
               </button>
             ))}
           </nav>
+          {tab === "report" && <section className={`${panel} space-y-4`}>
+            <h2 className="font-bold">สถิติคำขอใช้บริการ</h2>
+            <p className="text-sm text-gray-500">นับตามวันที่ส่งคำขอ เวลาไทย · สัปดาห์เริ่มวันจันทร์</p>
+            <div className="flex flex-wrap gap-2">
+              <select className={field} value={reportPeriod} onChange={e => { setReportPeriod(e.target.value); setReport(null); }} aria-label="ช่วงรายงาน"><option value="week">รายสัปดาห์</option><option value="month">รายเดือน</option><option value="year">รายปี</option></select>
+              <input className={field} type="date" value={reportDate} onChange={e => { setReportDate(e.target.value); setReport(null); }} aria-label="วันที่ในช่วงรายงาน" />
+              <button className={button} disabled={!reportDate} onClick={() => { setReport(null); setReportError(""); void api.get("/photography/report", { params: { period: reportPeriod, date: reportDate } }).then(r => setReport(r.data)).catch(e => setReportError(message(e))); }}>แสดงรายงาน</button>
+            </div>
+            {reportError && <p role="alert">{reportError}</p>}
+            {report && <div className="space-y-2"><p>ช่วง {date(report.start)} ถึงก่อน {date(report.end)}</p><p className="font-bold">คำขอทั้งหมด {report.groups.reduce((sum, g) => sum + g.count, 0)} รายการ</p>{Object.entries(statuses).map(([key, label]) => <p key={key}>{label}: {report.groups.filter(g => g.status === key).reduce((sum, g) => sum + g.count, 0)} รายการ</p>)}<p>ขอช่างภาพ: {report.groups.filter(g => g.kind === "PHOTOGRAPHERS").reduce((sum, g) => sum + g.count, 0)} รายการ</p><p>ยืมอุปกรณ์: {report.groups.filter(g => g.kind === "EQUIPMENT").reduce((sum, g) => sum + g.count, 0)} รายการ</p></div>}
+          </section>}
           {tab === "bookings" && (
             <>
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -478,8 +506,9 @@ export default function PhotographyPage() {
               <h2 className="font-bold">
                 {tab === "managers"
                   ? "กำหนดครูผู้รับผิดชอบด้านการถ่ายภาพ"
-                  : "เลือกนักเรียนเข้าทีมช่างภาพ"}
+                  : "เลือกนักเรียนหรือครูเข้าทีมช่างภาพ"}
               </h2>
+              {tab === "team" && <select aria-label="ประเภทช่างภาพ" className={field} value={searchRole} onChange={e => { setSearchRole(e.target.value as "STUDENT" | "TEACHER"); setResults([]); setSearched(false); }}><option value="STUDENT">นักเรียน</option><option value="TEACHER">ครู</option></select>}
               <form onSubmit={(e) => void lookup(e)} className="flex gap-2">
                 <input
                   aria-label="ค้นหาชื่อ"
@@ -592,7 +621,7 @@ export default function PhotographyPage() {
                   </div>
                 ))
               ) : (
-                <p className="text-sm text-gray-500">ยังไม่มีนักเรียนในทีม</p>
+                <p className="text-sm text-gray-500">ยังไม่มีสมาชิกในทีม</p>
               )}
             </section>
           )}
@@ -819,6 +848,7 @@ export default function PhotographyPage() {
                 ))}
               </section>
             )}
+            {selected.supervisor && <p>ครูผู้ควบคุม: {name(selected.supervisor)}</p>}
             {selected.reviewer && <p>ผู้พิจารณา: {name(selected.reviewer)}</p>}
             {selected.reviewNote && (
               <p className="whitespace-pre-wrap rounded-xl bg-gray-50 p-3">
@@ -837,7 +867,7 @@ export default function PhotographyPage() {
                     </p>
                     {reviewReady && !available.length && (
                       <p className="text-amber-800">
-                        ยังไม่มีช่างภาพในทีม กรุณาเพิ่มนักเรียนที่เมนูทีมช่างภาพ
+                        ยังไม่มีช่างภาพในทีม กรุณาเพิ่มสมาชิกที่เมนูทีมช่างภาพ
                       </p>
                     )}
                     {available.map((r) => (
@@ -870,6 +900,14 @@ export default function PhotographyPage() {
                     ))}
                   </>
                 )}
+                {needsSupervisor && <div className="space-y-2 rounded-xl border p-3">
+                  <h4 className="font-bold">ครูผู้ควบคุมนักเรียน (จำเป็น)</h4>
+                  {supervisor ? <p>{name(supervisor)} <button type="button" className="underline" onClick={() => setSupervisor(null)}>เปลี่ยน</button></p> : <>
+                    <div className="flex gap-2"><input className={field} value={supervisorQuery} onChange={e => { setSupervisorQuery(e.target.value); setSupervisorSearched(false); setSupervisorResults([]); }} placeholder="ค้นหาชื่อหรือนามสกุลครู" aria-label="ค้นหาครูผู้ควบคุม" /><button type="button" className={secondary} disabled={busy || supervisorQuery.trim().length < 2} onClick={async () => { try { const result = await api.get<Person[]>("/photography/directory", { params: { role: "TEACHER", q: supervisorQuery } }); setSupervisorResults(result.data); setSupervisorSearched(true); } catch (e) { toast.error(message(e)); } }}>ค้นหา</button></div>
+                    {supervisorSearched && !supervisorResults.length && <p>ไม่พบรายชื่อครู</p>}
+                    {supervisorResults.map(p => <button type="button" className={`${secondary} mr-2`} key={p.id} onClick={() => setSupervisor(p)}>{name(p)}</button>)}
+                  </>}
+                </div>}
                 <Label title="หมายเหตุ / เหตุผลกรณีไม่อนุมัติ">
                   <textarea
                     className={field}
@@ -885,7 +923,7 @@ export default function PhotographyPage() {
                       busy ||
                       !reviewReady ||
                       (selected.kind === "PHOTOGRAPHERS" &&
-                        selection.length !== selected.photographerCount)
+                        (selection.length !== selected.photographerCount || (needsSupervisor && !supervisor)))
                     }
                     onClick={() => {
                       if (window.confirm("ยืนยันอนุมัติคำขอนี้?"))
