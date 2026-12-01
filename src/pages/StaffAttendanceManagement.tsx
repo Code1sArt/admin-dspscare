@@ -4,7 +4,7 @@ import toast from 'react-hot-toast';
 import Swal from 'sweetalert2';
 import api from '../services/api';
 
-type AttendanceType = 'PERSONAL_LEAVE' | 'SICK_LEAVE' | 'LATE_ARRIVAL';
+type AttendanceType = 'PERSONAL_LEAVE' | 'SICK_LEAVE' | 'LATE_ARRIVAL' | 'OFFICIAL_DUTY' | 'MATERNITY_LEAVE' | 'STUDY_LEAVE';
 type AttendanceStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 
 interface Person {
@@ -33,6 +33,9 @@ const typeLabels: Record<AttendanceType, string> = {
   PERSONAL_LEAVE: 'ลากิจ',
   SICK_LEAVE: 'ลาป่วย',
   LATE_ARRIVAL: 'ขอเข้าสาย',
+  OFFICIAL_DUTY: 'ไปราชการ',
+  MATERNITY_LEAVE: 'ลาคลอด',
+  STUDY_LEAVE: 'ลาศึกษาต่อ',
 };
 
 const statusLabels: Record<AttendanceStatus, string> = {
@@ -164,6 +167,9 @@ export default function StaffAttendanceManagement() {
             <option value="">ทุกประเภท</option>
             <option value="PERSONAL_LEAVE">ลากิจ</option>
             <option value="SICK_LEAVE">ลาป่วย</option>
+            <option value="OFFICIAL_DUTY">ไปราชการ</option>
+            <option value="MATERNITY_LEAVE">ลาคลอด</option>
+            <option value="STUDY_LEAVE">ลาศึกษาต่อ</option>
             <option value="LATE_ARRIVAL">ขอเข้าสาย</option>
           </FilterSelect>
           <DateInput label="ตั้งแต่วันที่" value={from} onChange={setFrom} />
