@@ -144,7 +144,7 @@ export default function PhotographyPage() {
   const [searchRole, setSearchRole] = useState<"STUDENT" | "TEACHER">("STUDENT");
   const [reportPeriod, setReportPeriod] = useState("month");
   const [reportDate, setReportDate] = useState(() => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10));
-  const [report, setReport] = useState<{ start: string; end: string; groups: { status: string; kind: string; count: number }[] } | null>(null);
+  const [report, setReport] = useState<{ start: string; end: string; groups: { status: string; kind: string; count: number }[]; departments: { id: string; name: string; count: number }[] } | null>(null);
   const [reportError, setReportError] = useState("");
   const [search, setSearch] = useState("");
   const [results, setResults] = useState<Person[]>([]);
@@ -282,6 +282,20 @@ export default function PhotographyPage() {
       setBusy(false);
     }
   }
+  async function exportReport() {
+    setBusy(true);
+    try {
+      const response = await api.get<Blob>("/photography/report/pdf", { params: { period: reportPeriod, date: reportDate }, responseType: "blob" });
+      const url = URL.createObjectURL(response.data);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `photography-report-${reportDate}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) { toast.error(message(e)); } finally { setBusy(false); }
+  }
   async function review(action: "approve" | "reject" | "cancel") {
     if (!selected) return;
     if (action !== "approve" && !note.trim()) {
@@ -385,14 +399,14 @@ export default function PhotographyPage() {
           </nav>
           {tab === "report" && <section className={`${panel} space-y-4`}>
             <h2 className="font-bold">สถิติคำขอใช้บริการ</h2>
-            <p className="text-sm text-gray-500">นับตามวันที่ส่งคำขอ เวลาไทย · สัปดาห์เริ่มวันจันทร์</p>
+            <p className="text-sm text-gray-500">นับตามวันที่ส่งคำขอ เวลาไทย รวมทุกสถานะ · สัปดาห์เริ่มวันจันทร์</p>
             <div className="flex flex-wrap gap-2">
               <select className={field} value={reportPeriod} onChange={e => { setReportPeriod(e.target.value); setReport(null); }} aria-label="ช่วงรายงาน"><option value="week">รายสัปดาห์</option><option value="month">รายเดือน</option><option value="year">รายปี</option></select>
               <input className={field} type="date" value={reportDate} onChange={e => { setReportDate(e.target.value); setReport(null); }} aria-label="วันที่ในช่วงรายงาน" />
               <button className={button} disabled={!reportDate} onClick={() => { setReport(null); setReportError(""); void api.get("/photography/report", { params: { period: reportPeriod, date: reportDate } }).then(r => setReport(r.data)).catch(e => setReportError(message(e))); }}>แสดงรายงาน</button>
             </div>
             {reportError && <p role="alert">{reportError}</p>}
-            {report && <div className="space-y-2"><p>ช่วง {date(report.start)} ถึงก่อน {date(report.end)}</p><p className="font-bold">คำขอทั้งหมด {report.groups.reduce((sum, g) => sum + g.count, 0)} รายการ</p>{Object.entries(statuses).map(([key, label]) => <p key={key}>{label}: {report.groups.filter(g => g.status === key).reduce((sum, g) => sum + g.count, 0)} รายการ</p>)}<p>ขอช่างภาพ: {report.groups.filter(g => g.kind === "PHOTOGRAPHERS").reduce((sum, g) => sum + g.count, 0)} รายการ</p><p>ยืมอุปกรณ์: {report.groups.filter(g => g.kind === "EQUIPMENT").reduce((sum, g) => sum + g.count, 0)} รายการ</p></div>}
+            {report && <div className="space-y-2"><p>ช่วง {date(report.start)} ถึงก่อน {date(report.end)}</p><p className="font-bold">คำขอทั้งหมด {report.groups.reduce((sum, g) => sum + g.count, 0)} รายการ</p><h3 className="pt-3 font-bold">จำนวนครั้งแยกตามกลุ่มงาน / กลุ่มสาระ</h3>{report.departments.length ? <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left"><th className="py-2">กลุ่มงาน / กลุ่มสาระ</th><th className="py-2 text-right">จำนวนครั้ง</th></tr></thead><tbody>{report.departments.map(d => <tr key={d.id} className="border-b"><td className="py-2">{d.name}</td><td className="py-2 text-right">{d.count}</td></tr>)}</tbody></table></div> : <p>ไม่มีคำขอในช่วงเวลานี้</p>}<button type="button" className={secondary} disabled={busy} onClick={() => void exportReport()}>ส่งออก PDF</button><h3 className="pt-3 font-bold">สรุปตามสถานะและประเภท</h3>{Object.entries(statuses).map(([key, label]) => <p key={key}>{label}: {report.groups.filter(g => g.status === key).reduce((sum, g) => sum + g.count, 0)} รายการ</p>)}<p>ขอช่างภาพ: {report.groups.filter(g => g.kind === "PHOTOGRAPHERS").reduce((sum, g) => sum + g.count, 0)} รายการ</p><p>ยืมอุปกรณ์: {report.groups.filter(g => g.kind === "EQUIPMENT").reduce((sum, g) => sum + g.count, 0)} รายการ</p></div>}
           </section>}
           {tab === "bookings" && (
             <>
